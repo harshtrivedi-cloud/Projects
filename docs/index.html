@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Proposed low-cost architecture for batch PCB defect inspection on AWS.">
+  <title>PCB defect inspection · AWS architecture</title>
+  <style>
+    :root { color-scheme: light; --ink: #182821; --muted: #4f6258; --edge: #cbd5c9; --green: #164d39; --paper: #f3f5ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 16px/1.55 system-ui, sans-serif; }
+    .wrap { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
+    .hero { background: #132f27; color: #fafcf6; padding: 48px 0 44px; border-bottom: 5px solid #b9d389; }
+    .hero p { max-width: 64ch; margin: 12px 0 0; color: #d9e9d8; }
+    .hero .context { color: #d3e7a8; margin: 0 0 12px; font-size: .82rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(2.25rem, 6vw, 4rem); line-height: 1.04; letter-spacing: -.045em; }
+    h2 { font-size: 1.35rem; letter-spacing: -.02em; line-height: 1.25; }
+    h3 { font-size: 1rem; line-height: 1.3; }
+    main { padding: 27px 0 48px; }
+    .lane { padding: 22px; border: 1px solid var(--edge); border-radius: 14px; background: #e9eee3; }
+    .inspection { background: #e4eee7; }
+    .lane header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin-bottom: 17px; }
+    .lane header p { color: var(--green); font-weight: 650; font-size: .88rem; }
+    .lane ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px; padding: 0; margin: 0; list-style: none; }
+    .lane li { position: relative; padding: 15px; min-width: 0; border: 1px solid #bdcfc2; border-top: 3px solid #548570; border-radius: 9px; background: #fbfcf8; }
+    .lane li p { margin-top: 7px; color: var(--muted); font-size: .9rem; }
+    .lane li:not(:last-child)::after { position: absolute; content: "→"; top: 50%; left: calc(100% + 6px); transform: translateY(-50%); color: var(--green); font-size: 1.25rem; font-weight: 700; }
+    .handoff { margin: 10px 0; padding: 4px 12px; color: var(--green); font-size: .9rem; font-weight: 650; text-align: center; }
+    .grid { margin-top: 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid article { background: #fbfcf8; padding: 16px; border: 1px solid var(--edge); border-radius: 10px; }
+    .grid p { color: var(--muted); font-size: .91rem; margin-top: 7px; }
+    details { margin-top: 22px; border-top: 1px solid var(--edge); padding-top: 14px; }
+    summary { width: fit-content; cursor: pointer; font-weight: 650; color: var(--green); }
+    pre { overflow: auto; padding: 14px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; font-size: .84rem; }
+    footer { padding: 12px 0 30px; }
+    footer a { color: var(--green); text-underline-offset: .18em; }
+    footer ul { padding: 0; list-style: none; display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 6px; margin-bottom: 0; font-size: .9rem; }
+    @media (max-width: 740px) {
+      .wrap { width: calc(100% - 32px); }
+      .hero { padding: 33px 0; }
+      .lane { padding: 15px; }
+      .lane ol, .grid { grid-template-columns: 1fr; }
+      .lane ol { gap: 23px; }
+      .lane li:not(:last-child)::after { content: "↓"; top: calc(100% - 3px); left: 21px; transform: none; font-size: 1.12rem; }
+    }
+    @media print {
+      .hero { background: #fff; color: #182821; padding: 12px 0; }
+      .hero p, .hero .context { color: #182821; }
+      .lane, .grid article { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <p class="context">Proposed architecture · Portfolio project</p>
+      <h1>PCB defect inspection</h1>
+      <p>Train on a laptop. Inspect batches of circuit-board photos on AWS. Give a quality inspector a report for each batch.</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="flow">
+      
+      <section class="lane training" aria-labelledby="training-title">
+        <header><h2 id="training-title">Local training and release</h2><p>On your laptop</p></header>
+        <ol><li id="visa"><h3>VisA PCB images</h3><p>Load labeled photos of one board type.</p></li>
+<li id="pytorch"><h3>PyTorch</h3><p>Train a model to flag likely defects.</p></li>
+<li id="evaluation"><h3>Evaluate and track</h3><p>Measure missed defects and false alarms on held-out photos. Save results in local MLflow.</p></li>
+<li id="ecr"><h3>Docker and Amazon ECR</h3><p>Package the approved model and upload the container to AWS.</p></li></ol>
+      </section>
+<p class="handoff"><span aria-hidden="true">↓</span> ECS pulls the approved container from ECR when the task starts.</p>
+
+      <section class="lane inspection" aria-labelledby="inspection-title">
+        <header><h2 id="inspection-title">AWS batch inspection</h2><p>Runs on demand</p></header>
+        <ol><li id="input"><h3>Amazon S3 · input</h3><p>Upload a batch of board photos to private storage.</p></li>
+<li id="fargate"><h3>Amazon ECS on Fargate</h3><p>Start one CPU task. It pulls the approved container, scores the batch, and stops.</p></li>
+<li id="output"><h3>Amazon S3 · results</h3><p>Save a CSV with each photo’s score, decision, and model version.</p></li>
+<li id="review"><h3>Quality review</h3><p>Open the report and review the flagged boards.</p></li></ol>
+      </section>
+    </div>
+    <section class="grid" aria-label="Operating the pipeline">
+      <article>
+        <h3>Release and rollback</h3>
+        <p>Record the dataset, evaluation results, and model version in local MLflow. Pin the container image by digest in the ECS task definition. To roll back, rerun the batch with the previous task definition revision.</p>
+      </article>
+      <article>
+        <h3>Access and logs</h3>
+        <p>Give the task an IAM role that can read input files and write reports. Send task logs to CloudWatch and define the AWS setup in Terraform.</p>
+      </article>
+      <article>
+        <h3>Cost controls</h3>
+        <p>Run a standalone CPU task for each demo and let it exit when it finishes. Set a billing alert and keep a short retention period for demo logs and files.</p>
+      </article>
+    </section>
+    <details>
+      <summary>Editable Mermaid source</summary>
+      <pre><code># PCB defect inspection
+
+## Local training and release
+
+&lt;!-- mermaid:id=training --&gt;
+```mermaid
+flowchart LR
+  visa[&quot;VisA PCB images&quot;]
+  pytorch[&quot;PyTorch&quot;]
+  evaluation[&quot;Evaluate and track&quot;]
+  ecr[&quot;Docker and Amazon ECR&quot;]
+  visa --&gt; pytorch
+  pytorch --&gt; evaluation
+  evaluation --&gt; ecr
+```
+
+## AWS batch inspection
+
+&lt;!-- mermaid:id=inspection --&gt;
+```mermaid
+flowchart LR
+  input[&quot;Amazon S3 · input&quot;]
+  fargate[&quot;Amazon ECS on Fargate&quot;]
+  output[&quot;Amazon S3 · results&quot;]
+  review[&quot;Quality review&quot;]
+  release[&quot;Amazon ECR&amp;#58; approved container&quot;]
+  logs[&quot;Amazon CloudWatch Logs&quot;]
+  input --&gt; fargate
+  fargate --&gt; output
+  output --&gt; review
+  release -.-&gt;|pull image| fargate
+  fargate -.-&gt;|write logs| logs
+```
+</code></pre>
+    </details>
+  </main>
+  <footer class="wrap">
+    <ul>
+      <li><a href="https://github.com/amazon-science/spot-diff">VisA dataset</a></li>
+      <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/standalone-tasks.html">ECS standalone tasks</a></li>
+      <li><a href="https://aws.amazon.com/fargate/pricing/">Fargate pricing</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
